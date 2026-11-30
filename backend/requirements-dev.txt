@@ -1,0 +1,4 @@
+# Test-only dependencies; the runtime image uses requirements.txt.
+pytest==8.3.5
+httpx==0.29.0
+fakeredis==2.41.0

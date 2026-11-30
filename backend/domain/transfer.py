@@ -2,7 +2,7 @@
 from pydantic import BaseModel, Field
 
 from core.errors import DomainError
-from domain import comparisons, relinquishments, rosters, tickets
+from domain import comparisons, inquiries, relinquishments, rosters, tickets
 
 
 class Proposal(BaseModel):
@@ -23,7 +23,7 @@ def validate(conn, ticket, incoming, comparison):
         raise DomainError(409, "Replacement is not eligible within the original timed group")
     if replacement["code"] == ticket["holder"]:
         raise DomainError(409, "Replacement must differ from the original holder")
-    comparisons.require_candidate(conn, comparison, ticket["show_group"], incoming)
+    comparisons.authorize_transfer(conn, comparison, ticket["show_group"], incoming)
     if conn.execute("SELECT 1 FROM admission_passes WHERE holder=%s", (incoming,)).fetchone():
         raise DomainError(409, "Replacement already holds a group pass")
     if replacement["escort"]:
@@ -63,7 +63,12 @@ def confirm(conn, ident, body, actor):
         raise DomainError(409, "A distinct supervisor must confirm actual identity evidence")
     validate(conn, ticket, transfer["incoming"], transfer["comparison"])
     conn.execute("UPDATE admission_passes SET holder=%s WHERE code=%s", (transfer["incoming"], ticket["code"]))
-    return conn.execute(
+    decided = conn.execute(
         "UPDATE seat_transfers SET stage='confirmed',reviewer=%s,checked_reference=%s WHERE id=%s RETURNING *",
         (actor, body.checked_reference, ident),
     ).fetchone()
+    comparison = conn.execute("SELECT inquiry FROM admission_comparisons WHERE id=%s",
+                              (transfer["comparison"],)).fetchone()
+    if comparison["inquiry"] is not None:
+        inquiries.resolve_from_transfer(conn, comparison["inquiry"], actor)
+    return decided
